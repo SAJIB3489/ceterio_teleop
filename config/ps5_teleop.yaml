@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# UNVERIFIED: replace the device name and indices after measuring the actual
+# Bluetooth-connected controller. Launch refuses these placeholders.
+game_controller_node:
+  ros__parameters:
+    device_name: UNVERIFIED_DEVICE_NAME
+    deadzone: 0.05
+    autorepeat_rate: 20.0
+    sticky_buttons: false
+    coalesce_interval_ms: 1
+    use_sim_time: false
+
+teleop_twist_joy:
+  ros__parameters:
+    require_enable_button: true
+    enable_button: UNVERIFIED_R1_INDEX
+    # Turbo independently enables motion upstream; keep R1 the sole enable.
+    enable_turbo_button: -1
+    axis_linear:
+      x: UNVERIFIED_FORWARD_AXIS
+      y: -1
+      z: -1
+    axis_angular:
+      yaw: UNVERIFIED_TURN_AXIS
+      pitch: -1
+      roll: -1
+    # Verify signs: forward -> positive x; left turn -> positive yaw.
+    scale_linear:
+      x: 0.10
+    scale_angular:
+      yaw: 0.25
+    scale_linear_turbo:
+      x: 0.20
+    scale_angular_turbo:
+      yaw: 0.50
+    publish_stamped_twist: true
+    frame: base_link
+    inverted_reverse: false
+    use_sim_time: false
