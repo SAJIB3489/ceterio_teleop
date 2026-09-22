@@ -1,16 +1,98 @@
-# Ceterio laptop teleoperation
+# Ceterio Teleop
 
-Standalone ROS 2 Jazzy configuration for a PS5 DualSense paired over Bluetooth
-with the operator laptop. This package temporarily shares the Ceterio workspace
-for development; it can later move to its own repository without changing its
-package name. It has no dependency on Ceterio robot packages, Docker, or robot
-bringup. Run it natively on the laptop, not on the robot.
+ROS 2 Jazzy teleoperation package for controlling the Ceterio robot with a PS5 DualSense controller connected to an Ubuntu laptop.
 
-**Status: offline implementation only. Robot commissioning is blocked until
-laptop-to-robot ROS 2 discovery is confirmed. All supplied controller mappings
-are UNVERIFIED, and the default launch intentionally refuses to start nodes.**
+The laptop and robot must be on the same network and use the same `ROS_DOMAIN_ID`.
 
-## Command path
+## Requirements
+
+* Ubuntu 24.04
+* ROS 2 Jazzy
+* PS5 DualSense controller
+* Laptop and Ceterio robot on the same network
+
+Install dependencies:
+
+```bash
+sudo apt install ros-jazzy-joy ros-jazzy-teleop-twist-joy
+```
+
+## Clone and Build
+
+Clone the package into your ROS 2 workspace:
+
+```bash
+cd ~/ros2_ws/src
+git clone https://github.com/SAJIB3489/ceterio_teleop.git
+```
+
+Build:
+
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install --packages-select ceterio_teleop
+source install/setup.bash
+```
+
+## Connect the PS5 Controller
+
+Pair the PS5 DualSense with the Ubuntu laptop using Bluetooth. Turn on the laptop and Press the 
+
+**Bluetooth Connection:**
+
+ - Turn off your controller.
+ - **Press and hold** the **Create** and **PS** buttons together.
+ - **Release the buttons** once the light bar flashes quickly.
+ - **Open Bluetooth settings** on your device to pair.
+
+![setup](doc/ps5-connection-with-laptop.jpg)
+
+Check that ROS detects it:
+
+```bash
+ros2 run joy joy_enumerate_devices
+```
+
+Expected controller name:
+
+```text
+DualSense Wireless Controller
+```
+
+## ROS 2 Network
+
+The laptop and robot should use the same ROS 2 settings.
+
+Example:
+
+```bash
+export ROS_DOMAIN_ID=0
+export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+```
+
+Verify that the laptop can see the robot:
+
+```bash
+ros2 node list
+ros2 topic list
+```
+
+The robot should expose:
+
+```text
+/cmd_vel_input/joy
+```
+
+## Start Teleoperation
+
+On the laptop:
+
+```bash
+ros2 launch ceterio_teleop ps5_teleop.launch.py
+```
+
+The command path is:
 
 ```mermaid
 flowchart LR
@@ -22,168 +104,44 @@ flowchart LR
     HW -->|CAN| Motors[Robot drive system]
 ```
 
-The SDL-backed `game_controller_node` provides consistent game-controller
-ordering, unlike the device-dependent ordering of `joy_node`. This does not
-replace measurement of the actual controller and transport in use.
+## Controls
 
-## Install and build on the laptop
+* Hold **R1** to enable robot movement.
+* Left stick up/down: move forward/backward.
+* Right stick left/right: rotate left/right.
+* Release **R1** to stop joystick control.
 
-Use Ubuntu 24.04 and ROS 2 Jazzy. Place this package in a colcon workspace's
-`src/` directory (directly or inside a source repository).
+Current maximum teleoperation speeds:
 
-```bash
-source /opt/ros/jazzy/setup.bash
-sudo apt install ros-jazzy-joy ros-jazzy-teleop-twist-joy python3-yaml
-cd ~/ros2_ws  # Substitute your workspace path.
-colcon build --packages-select ceterio_teleop
-source install/setup.bash
-ros2 launch ceterio_teleop ps5_teleop.launch.py --show-args
+```text
+Linear:  0.20 m/s
+Angular: 0.20 rad/s
 ```
 
-`ament_cmake` installs the config, launch file, and documentation. Runtime
-dependencies are `launch`, `launch_ros`, `joy`, `teleop_twist_joy`, and
-`python3-yaml` (used to validate configuration before creating node actions).
-No upstream driver source is copied into this package.
+Turbo mode is disabled.
 
-## Commissioning gate: network
+## Verify Commands
 
-The following steps are for future human-supervised commissioning, not offline
-build checks. Keep physical motion inhibited during network, mapping, and
-command-routing checks. Stop any old joystick/teleop test processes, especially
-ones publishing directly to `/cmd_vel`.
-
-Start the existing robot stack using its documented workflow. On the robot,
-inspect the running container's effective settings:
+To inspect the joystick command:
 
 ```bash
-docker compose exec ceterio_robot_bringup printenv \
-  ROS_DOMAIN_ID RMW_IMPLEMENTATION ROS_AUTOMATIC_DISCOVERY_RANGE
+ros2 topic echo /cmd_vel_input/joy
 ```
 
-The current repository defaults are below; match the actual deployment if it
-overrides them. In each laptop terminal:
+The topic uses:
 
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/ros2_ws/install/setup.bash
-export ROS_DOMAIN_ID=0
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-ros2 node list --no-daemon
-ros2 topic list --no-daemon -t
-ros2 topic type /cmd_vel
-ros2 topic info /cmd_vel --verbose
+```text
+geometry_msgs/msg/TwistStamped
 ```
 
-Proceed only when the robot's mux and controller are visible, with stamped
-velocity endpoints. Local joystick nodes alone do not prove robot discovery.
-Synchronize laptop and robot clocks: teleop stamps commands on the laptop and
-the controller evaluates their age. Keep `use_sim_time: false`.
+## Safety
 
-## Measure the controller mapping
+Use the controller only in a clear test area.
 
-Pair the DualSense using the laptop Bluetooth settings. USB is only a debugging
-alternative. Check the connection and enumerate the exact SDL device name:
+The PS5 command is routed through the robot's existing `twist_mux`, `diff_drive_controller`, and safety system. Do not publish directly to `/cmd_vel` or CAN.
 
-```bash
-bluetoothctl devices
-bluetoothctl info <CONTROLLER_MAC>
-ros2 run joy joy_enumerate_devices
-# For USB debugging only:
-lsusb
-```
-
-With every teleop process stopped, run the input node alone, selecting the
-enumerated device name:
-
-```bash
-ros2 run joy game_controller_node --ros-args \
-  -p device_name:='<EXACT_ENUMERATED_NAME>' -p sticky_buttons:=false
-```
-
-In another terminal run `ros2 topic echo /joy`. Measure one input at a time:
-
-1. Move the left stick forward/backward; record axis index and sign.
-2. Move the chosen turning stick left/right; record axis index and sign.
-3. Hold and release R1; record the button index and verify its 1-to-0 transition.
-4. An optional future turbo button may be measured, but leave turbo disabled.
-5. Check neutral values and repeat the measurements after changing USB/Bluetooth
-   transport or joystick node type.
-
-Copy `config/ps5_teleop.yaml` to a local operator configuration. Replace all
-`UNVERIFIED_*` values with measured values, using integers for indices. Positive
-linear x must mean forward; positive angular yaw must mean left rotation. If
-needed, reverse a scale's sign without increasing its magnitude. Record the
-device, connection type, measurement date, and mapping in comments in your copy.
-The launcher checks configuration values; it cannot prove physical measurement.
-
-Stop the input-only process before starting the complete launch:
-
-```bash
-ros2 launch ceterio_teleop ps5_teleop.launch.py \
-  config_file:=/absolute/path/to/verified_ps5_teleop.yaml
-```
-
-## Dead-man, limits, and arbitration
-
-Hold measured R1 to drive. Release it to request zero velocity. Standard
-`teleop_twist_joy` sends one zero command on release, not a continuous stream.
-Physical stopping is subject to latency and the existing controller limits.
-
-Normal scales are 0.10 m/s and 0.25 rad/s. The absolute ceiling is 0.20 m/s and
-0.50 rad/s, matching the existing controller. Turbo scales are present but
-inactive: `enable_turbo_button: -1`. Upstream turbo independently enables motion,
-so enabling it would violate the requirement that R1 always be held. This launch
-rejects turbo enablement. Raise normal scales only after low-speed validation.
-
-The robot mux entry uses priority 80 and a 0.25 s timeout. It overrides Nav2
-(10) and behaviors (20), remains below keyboard (90) and web (100), and respects
-the existing priority-100 locks. It does not publish lock messages or change
-existing priorities. The `joystick` lock on `/joy_priority` is distinct from
-the new `joy` velocity input.
-
-Use exclusive manual operation initially: stop the navigation service, stop
-keyboard command publishers, and ensure the web joystick is idle. Mux timeout
-can make another source eligible again; release or network loss does not cancel
-an autonomous goal. A guarantee of stopping while other sources remain active
-requires a separately designed robot-side mode/interlock.
-
-The 20 Hz joystick autorepeat supports held-stick operation. If input stops,
-the mux input expires after 0.25 s, but the mux does not itself generate a zero
-on expiration. With no other active source, the existing controller's 0.5 s
-command timeout supplies the stop request. Do not add these timeouts together
-or interpret them as a guaranteed physical stopping time. Bluetooth loss
-detection and reconnection behavior must be tested; autorepeat is not an
-independent Bluetooth watchdog. Restart the laptop launch after reconnecting,
-with sticks centered and R1 released, before re-enabling motion.
-
-Keep the physical emergency stop, scanner safety behavior, controller limits,
-and CAN path intact. This package neither implements nor validates the robot's
-hardware/PLC safety functions. Existing mux locks are not universal emergency
-stops: priority-100 web commands are not masked by a priority-100 lock.
-
-## Staged acceptance tests (not yet performed)
-
-1. **Network:** pass the discovery gate above before commissioning.
-2. **Input only:** verify `/joy`, measured axes, signs, and R1 transitions.
-3. **Teleop, motion inhibited:** inspect `/cmd_vel_input/joy`. Verify stamped
-   messages, no nonzero command without R1, conservative limits while held,
-   and a zero command on release.
-4. **Mux, motion inhibited:** inspect `/cmd_vel`; verify joystick routing,
-   keyboard/web precedence, and existing lock behavior. Test process exit,
-   Bluetooth disconnect, Wi-Fi loss, and reconnection separately. Verify
-   controller timeout response, not just absence of mux messages. Check that
-   competing command sources cannot resume motion in the manual workflow.
-5. **Physical low speed:** human-supervised open-area testing at no more than
-   0.10 m/s and 0.25 rad/s; verify emergency stop and scanner enforcement.
-6. **Full configured limits:** only after successful low-speed validation,
-   consider normal scales up to 0.20 m/s and 0.50 rad/s; keep turbo disabled.
-
-Do not publish commands directly to `/cmd_vel` or CAN for these tests.
+Keep the physical emergency stop accessible during testing.
 
 ## License
 
-Original package files are Apache-2.0, matching the Ceterio project license
-currently at `../LICENSE`. When extracting this package to its own repository,
-include the Apache-2.0 license text there. `joy` and `teleop_twist_joy` remain
-external dependencies under their own licenses.
+Apache-2.0
